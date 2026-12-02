@@ -156,6 +156,76 @@ const CLASSICS_LIBRARY = [
 ];
 const DEFAULT_BAR = ["Gin","Campari","Vermute Doce","Rum Branco","Bourbon","Suco de Limão","Xarope Simples","Água com Gás","Hortelã Fresca","Aperol","Vermute Seco","Limão Taiti"];
 
+// ─── Calorias (estimativa) ────────────────────────────────────────────────────
+// ml = kcal por ml · unit = kcal por unidade · tsp = kcal por colher de chá
+const CAL_TABLE = {
+  "Gin":{ml:2.3},"Vodka":{ml:2.3},"Rum Branco":{ml:2.3},"Rum Escuro":{ml:2.3},"Rum Envelhecido":{ml:2.3},
+  "Tequila Blanco":{ml:2.3},"Tequila Reposado":{ml:2.3},"Bourbon":{ml:2.3},"Whisky Escocês":{ml:2.3},
+  "Whisky Irlandês":{ml:2.3},"Rye Whisky":{ml:2.3},"Cachaça":{ml:2.3},"Pisco":{ml:2.3},"Mezcal":{ml:2.3},
+  "Campari":{ml:1.6},"Aperol":{ml:1.1},"Vermute Seco":{ml:1.1},"Vermute Doce":{ml:1.5},
+  "Lillet Blanc":{ml:1.3},"Suze":{ml:1.3},
+  "Cointreau":{ml:3.0},"Triple Sec":{ml:2.7},"Curaçao Azul":{ml:2.7},"Grand Marnier":{ml:2.8},
+  "Chartreuse Verde":{ml:3.4},"Chartreuse Amarelo":{ml:3.0},"Bénédictine":{ml:3.0},"Drambuie":{ml:3.3},
+  "Suco de Limão":{ml:0.25},"Suco de Laranja":{ml:0.45},"Suco de Abacaxi":{ml:0.5},
+  "Suco de Maracujá":{ml:0.5},"Suco de Toranja":{ml:0.4},
+  "Xarope Simples":{ml:2.0},"Xarope de Mel":{ml:1.8},"Xarope de Grenadine":{ml:2.5},
+  "Xarope de Orgeat":{ml:2.7},"Xarope de Agave":{ml:2.0},"Xarope de Gengibre":{ml:1.8},
+  "Água Tônica":{ml:0.34},"Água com Gás":{ml:0},"Ginger Beer":{ml:0.45},"Ginger Ale":{ml:0.35},
+  "Refrigerante de Cola":{ml:0.42},"Soda Cítrica":{ml:0.4},
+  "Bitter Angostura":{ml:2.6},"Bitter Orange":{ml:2.0},"Bitter Peychaud's":{ml:2.0},"Bitter Mole":{ml:2.0},
+  "Maraschino":{ml:2.7},"Absinthe":{ml:2.3},"Pastis":{ml:2.3},"Fernet-Branca":{ml:2.3},"Sake":{ml:1.3},
+  "Licor de Café":{ml:3.2},"Amaretto":{ml:3.1},"Baileys":{ml:3.2},"Licor de Framboesa":{ml:2.9},"Midori":{ml:2.8},
+  "Creme de Leite":{ml:2.0},"Leite de Coco":{ml:1.9},"Leite Integral":{ml:0.6},
+  "Clara de Ovo":{ml:0.5,unit:17},"Gema de Ovo":{ml:3.2,unit:55},
+  "Hortelã Fresca":{ml:0,unit:0},"Limão Taiti":{ml:0.25,unit:5},"Limão Siciliano":{ml:0.25,unit:8},
+  "Laranja":{ml:0.45,unit:60},"Maracujá":{ml:0.5,unit:20},"Abacaxi":{ml:0.5,unit:25},
+  "Melancia":{ml:0.3,unit:30},"Morango":{ml:0.3,unit:4},
+  "Sal":{ml:0,unit:0,tsp:0},"Açúcar":{ml:3.4,tsp:16},"Pimenta Caiena":{ml:0,unit:0,tsp:0},
+  "Molho Tabasco":{ml:0.1},"Molho Worcestershire":{ml:0.7},"Aipo":{ml:0,unit:5},
+};
+
+function parseAmount(str) {
+  const s = (str || "").toString().toLowerCase().replace(",", ".").trim();
+  if (!s) return null;
+  if (/completar|complete|top/.test(s)) return { ml: 60 };
+  let m;
+  if ((m = s.match(/(\d+(?:\.\d+)?)\s*(ml|cl|oz|l)\b/))) {
+    return { ml: parseFloat(m[1]) * { ml: 1, cl: 10, oz: 30, l: 1000 }[m[2]] };
+  }
+  if ((m = s.match(/(\d+(?:\.\d+)?)\s*(dash(?:es)?|gotas?)/))) {
+    return { ml: parseFloat(m[1]) * (m[2].startsWith("dash") ? 0.6 : 0.05) };
+  }
+  if ((m = s.match(/(\d+(?:\.\d+)?)\s*(?:col\.?|colher(?:es)?)\s*(?:de\s*)?(ch[aá]|sopa|sobremesa)/))) {
+    return { tsp: parseFloat(m[1]) * (m[2].startsWith("ch") ? 1 : m[2] === "sopa" ? 3 : 2) };
+  }
+  if ((m = s.match(/(\d+(?:\.\d+)?)/))) return { units: parseFloat(m[1]) };
+  return null;
+}
+
+function estimateKcal(ings, amts, custom) {
+  custom = custom || {};
+  let total = 0, any = false;
+  const missing = [];
+  (ings || []).forEach((ing, i) => {
+    const name = (ing || "").trim();
+    if (!name) return;
+    let base = CAL_TABLE[name] || null;
+    if (!base && custom[name] !== undefined && custom[name] !== "") {
+      const per100 = parseFloat(String(custom[name]).replace(",", "."));
+      if (!isNaN(per100)) base = { ml: per100 / 100 };
+    }
+    const amt = parseAmount((amts || [])[i]);
+    if (!base || !amt) { missing.push(name); return; }
+    let k = null;
+    if (amt.ml != null && base.ml != null) k = amt.ml * base.ml;
+    else if (amt.units != null && base.unit != null) k = amt.units * base.unit;
+    else if (amt.tsp != null) k = amt.tsp * (base.tsp != null ? base.tsp : (base.ml != null ? base.ml * 5 : NaN));
+    if (k == null || isNaN(k)) { missing.push(name); return; }
+    total += k; any = true;
+  });
+  return { kcal: Math.round(total / 5) * 5, missing, any };
+}
+
 // ─── SVG Icons ────────────────────────────────────────────────────────────────
 const Ico = ({d, size=18, stroke="currentColor", sw="1.8", fill="none"}) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill={fill} stroke={stroke} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round">
@@ -711,7 +781,7 @@ function BarTab({bar,setBar}) {
 
 // ─── Modal ────────────────────────────────────────────────────────────────────
 function Modal({mode,drink,bar,onClose,onSave,onDelete,onEdit,onToggleFav}) {
-  const blank={name:"",category:CATEGORIES[0],favFelipe:false,favJoana:false,photo:"",color:COLOR_SWATCHES[0],technique:"shaken",glass:GLASSES[0],garnish:"",ingredients:[""],amounts:[""],instructions:""};
+  const blank={name:"",category:CATEGORIES[0],favFelipe:false,favJoana:false,photo:"",color:COLOR_SWATCHES[0],technique:"shaken",glass:GLASSES[0],garnish:"",ingredients:[""],amounts:[""],instructions:"",calories:""};
   const [form,setForm]=useState(drink?{...drink}:blank);
   const [confirmDel,setConfirmDel]=useState(false);
   const [garnishInput,setGarnishInput]=useState(form.garnish||"");
@@ -723,6 +793,7 @@ function Modal({mode,drink,bar,onClose,onSave,onDelete,onEdit,onToggleFav}) {
   const setAmt=(i,v)=>{const a=[...form.amounts];a[i]=v;setF("amounts",a);};
   const removeIng=(i)=>{setF("ingredients",form.ingredients.filter((_,j)=>j!==i));setF("amounts",form.amounts.filter((_,j)=>j!==i));};
   const missing=isView&&drink?drink.ingredients.filter(i=>!bar.includes(i)):[];
+  const kcalEst=isView&&drink?estimateKcal(drink.ingredients,drink.amounts,drink.customCal):null;
   const tech=TECHNIQUES.find(t=>t.value===(isView?drink?.technique:form.technique));
   return (
     <div style={S.overlay} onClick={e=>e.target===e.currentTarget&&onClose()}>
@@ -768,6 +839,17 @@ function Modal({mode,drink,bar,onClose,onSave,onDelete,onEdit,onToggleFav}) {
                 <div style={S.viewLabel}>Preparo</div>
                 <div style={{color:"#3A2410",lineHeight:1.75,fontSize:14}}>{drink.instructions}</div>
               </div>
+              {(drink.calories || (kcalEst && kcalEst.any)) && (
+                <div style={S.viewSection}>
+                  <div style={S.viewLabel}>Calorias</div>
+                  {drink.calories
+                    ? <div style={{color:"#3A2410",fontSize:14}}>🔥 {drink.calories}</div>
+                    : <div style={{color:"#3A2410",fontSize:14}}>🔥 ~{kcalEst.kcal} kcal <span style={{fontSize:11,color:"#9A7A5A"}}>· estimativa pelas doses</span></div>}
+                  {!drink.calories && kcalEst && kcalEst.missing.length>0 && (
+                    <div style={{fontSize:11,color:"#9A7A5A",marginTop:4}}>Não entraram na conta: {kcalEst.missing.join(", ")}</div>
+                  )}
+                </div>
+              )}
               {!GUEST_MODE && <div style={{display:"flex",gap:10,marginTop:20}}>
                 <button style={S.editBtn} onClick={()=>onEdit(drink)}><Ico d={IC.edit} size={14} stroke="currentColor"/>Editar</button>
                 {!confirmDel
@@ -830,15 +912,26 @@ function Modal({mode,drink,bar,onClose,onSave,onDelete,onEdit,onToggleFav}) {
               </div>
               <label style={S.label}>Ingredientes</label>
               {form.ingredients.map((ing,i)=>(
-                <div key={i} style={{display:"flex",gap:8,marginBottom:8}}>
+                <div key={i} style={{marginBottom:8}}>
+                <div style={{display:"flex",gap:8}}>
                   <IngAC value={ing} onChange={v=>setIng(i,v)}/>
                   <input style={{...S.input,width:80,marginBottom:0,flexShrink:0}} value={form.amounts[i]||""} onChange={e=>setAmt(i,e.target.value)} placeholder="Qtd"/>
                   {form.ingredients.length>1&&<button style={S.removeBtn} onClick={()=>removeIng(i)}><Ico d={IC.x} size={14} stroke="#C03030" sw="2.5"/></button>}
+                </div>
+                {ing.trim().length>2&&!CAL_TABLE[ing.trim()]&&(
+                  <div style={{display:"flex",alignItems:"center",gap:8,marginTop:6,fontSize:12,color:"#9A7A5A"}}>
+                    <span>kcal por 100ml de "{ing.trim()}":</span>
+                    <input style={{...S.input,width:80,marginBottom:0,padding:"5px 8px",fontSize:12}} value={(form.customCal||{})[ing.trim()]||""} onChange={e=>setF("customCal",{...(form.customCal||{}),[ing.trim()]:e.target.value})} placeholder="Ex: 250"/>
+                  </div>
+                )}
                 </div>
               ))}
               <button style={S.ghostBtn} onClick={addIngRow}><Ico d={IC.plus} size={14} stroke="#9A7A5A"/>Adicionar ingrediente</button>
               <label style={{...S.label,marginTop:16}}>Modo de Preparo</label>
               <textarea style={{...S.input,minHeight:90,resize:"vertical"}} value={form.instructions} onChange={e=>setF("instructions",e.target.value)} placeholder="Descreva o preparo…"/>
+              <label style={S.label}>Calorias</label>
+              <input style={S.input} value={form.calories||""} onChange={e=>setF("calories",e.target.value)} placeholder="Deixe vazio para usar a estimativa automática"/>
+              {(()=>{const e=estimateKcal(form.ingredients,form.amounts,form.customCal);return e.any?<div style={{fontSize:12,color:"#9A7A5A",marginTop:-8,marginBottom:14}}>Estimativa automática: ~{e.kcal} kcal{e.missing.length>0?` (sem: ${e.missing.join(", ")})`:""}</div>:null;})()}
               <button style={{...S.addBtn,width:"100%",justifyContent:"center",marginTop:8,padding:"12px",fontSize:14}} onClick={()=>form.name.trim()&&onSave(form)}>
                 <Ico d={IC.check} size={16} stroke="#fff" sw="2.5"/>Salvar Drink
               </button>
